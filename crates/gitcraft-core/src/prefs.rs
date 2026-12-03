@@ -146,14 +146,16 @@ pub fn windows_git_installations() -> Vec<String> {
 }
 
 /// Existing `exe` files in each PATH folder, then in each installation's `cmd` folder.
-/// Relative PATH entries are skipped, and each executable is listed once.
+/// Relative and network PATH entries are skipped, and each executable is listed once.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn git_installations(path_dirs: Vec<PathBuf>, install_dirs: Vec<PathBuf>, exe: &str) -> Vec<String> {
     let on_path = path_dirs.into_iter().map(|dir| dir.join(exe));
     let installed = install_dirs.into_iter().map(|dir| dir.join("cmd").join(exe));
     let mut choices: Vec<String> = Vec::new();
-    for path in on_path.chain(installed).filter(|path| path.is_absolute() && path.is_file()) {
+    for path in on_path.chain(installed).filter(|path| path.is_absolute()) {
         let Some(path_string) = path.to_str() else { continue };
+        // Probing a network share could reach a remote host and prompt for sign-in.
+        if path_string.starts_with("\\\\") || path_string.starts_with("//") || !path.is_file() { continue; }
         if !choices.iter().any(|choice| same_path(&path, choice)) {
             choices.push(path_string.to_owned());
         }
@@ -345,6 +347,7 @@ mod tests {
         assert_eq!(found, vec![shown("mingit/cmd"), shown("Git/cmd"), shown("LocalGit/cmd")],
             "PATH entries come first, installer folders follow, and repeats, relative entries and folders without git.exe are left out");
         assert!(git_installations(vec![], vec![dir("Missing")], "git.exe").is_empty());
+        assert!(git_installations(vec![PathBuf::from("//server/share/Git/cmd")], vec![], "git.exe").is_empty(), "network paths are not probed");
     }
 
     #[test]

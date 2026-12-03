@@ -37,6 +37,8 @@ pub struct PrefsUi {
     /// Preferences close, as they would be when the field loses focus.
     pub pending: HashMap<String, (Target, Pending)>,
     pub versions: Option<Loaded<gitcraft_core::prefs::Versions>>,
+    /// The Git path `versions` was read for; General can change it too.
+    versions_for: String,
     #[cfg(windows)]
     git_installations: Option<Loaded<Vec<String>>>,
     pub service: String,
@@ -1097,6 +1099,11 @@ impl App {
                 h(ui, "Experimental");
                 note(ui, "GitCraft always uses the Git executable (it never had a separate Git library), so SSH commit signing and every advanced Git feature are available.");
                 sub(ui, "Git Executable");
+                let git_path = self.settings.string("gitPath", "");
+                if pui.versions_for != git_path {
+                    pui.versions = None;
+                    pui.versions_for = git_path;
+                }
                 if pui.versions.is_none() {
                     pui.versions = Some(Loaded::Loading);
                     self.spawn(|| {
