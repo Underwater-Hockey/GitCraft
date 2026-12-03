@@ -135,17 +135,22 @@ pub fn versions(gpg_program: &str) -> Versions {
 /// Find Windows Git executables on PATH and in the standard installer locations.
 #[cfg(windows)]
 pub fn windows_git_installations() -> Vec<String> {
-    let on_path = std::env::var_os("PATH").into_iter()
-        .flat_map(|value| std::env::split_paths(&value).collect::<Vec<_>>())
-        .map(|dir| dir.join("git.exe"));
-    let installed = [
+    let path_dirs = std::env::var_os("PATH").map(|value| std::env::split_paths(&value).collect()).unwrap_or_default();
+    let install_dirs = [
         ("ProgramW6432", "Git"),
         ("ProgramFiles", "Git"),
         ("ProgramFiles(x86)", "Git"),
         ("LOCALAPPDATA", "Programs/Git"),
-    ].into_iter().filter_map(|(var, relative)| {
-        std::env::var_os(var).map(|root| PathBuf::from(root).join(relative).join("cmd/git.exe"))
-    });
+    ].into_iter().filter_map(|(var, relative)| std::env::var_os(var).map(|root| PathBuf::from(root).join(relative))).collect();
+    git_installations(path_dirs, install_dirs, "git.exe")
+}
+
+/// Existing `exe` files in each PATH folder, then in each installation's `cmd` folder.
+/// Relative PATH entries are skipped, and each executable is listed once.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn git_installations(path_dirs: Vec<PathBuf>, install_dirs: Vec<PathBuf>, exe: &str) -> Vec<String> {
+    let on_path = path_dirs.into_iter().map(|dir| dir.join(exe));
+    let installed = install_dirs.into_iter().map(|dir| dir.join("cmd").join(exe));
     let mut choices: Vec<String> = Vec::new();
     for path in on_path.chain(installed).filter(|path| path.is_absolute() && path.is_file()) {
         let Some(path_string) = path.to_str() else { continue };
@@ -319,6 +324,28 @@ pub fn delete_orig_files(dir: &Path) -> Vec<String> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn git_installations_list_path_then_installed_copies_once() {
+        // Preferences offer these Git executables in a dropdown on Windows (#74).
+        let root = tempfile::tempdir().unwrap();
+        let dir = |name: &str| root.path().join(name);
+        let add = |folder: &Path| { fs::create_dir_all(folder).unwrap(); fs::write(folder.join("git.exe"), b"").unwrap(); };
+        add(&dir("mingit/cmd"));
+        add(&dir("Git/cmd"));
+        add(&dir("LocalGit/cmd"));
+        fs::create_dir_all(dir("empty/cmd")).unwrap();
+        fs::create_dir_all(dir("Missing")).unwrap();
+        let shown = |path: &str| dir(path).join("git.exe").to_str().unwrap().to_owned();
+        let found = git_installations(
+            vec![dir("mingit/cmd"), PathBuf::from("relative/cmd"), dir("empty/cmd"), dir("Git/cmd"), dir("mingit/cmd")],
+            vec![dir("Missing"), dir("Git"), dir("LocalGit")],
+            "git.exe",
+        );
+        assert_eq!(found, vec![shown("mingit/cmd"), shown("Git/cmd"), shown("LocalGit/cmd")],
+            "PATH entries come first, installer folders follow, and repeats, relative entries and folders without git.exe are left out");
+        assert!(git_installations(vec![], vec![dir("Missing")], "git.exe").is_empty());
+    }
 
     #[test]
     fn repository_encodings_round_trip() {
