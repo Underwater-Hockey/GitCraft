@@ -205,6 +205,7 @@ This file records notable changes to GitCraft. It follows [Keep a Changelog](htt
 
 ### Fixed
 
+- Detecting Git installations in Windows Preferences skips network shares and mapped network drives, and the Experimental page refreshes Git's version after you choose another executable in General.
 - Discarding an unstaged edit preserves a staged rename and keeps an Undo backup. Stashing the file saves both sides of the rename before removing them from the working tree. ([#161](https://github.com/ThyMystifiedSky/GitCraft/pull/161))
 - Applying an individual stashed file leaves the restored change unstaged. If there are staged changes, GitCraft asks you to commit or unstage them first. ([#153](https://github.com/ThyMystifiedSky/GitCraft/pull/153))
 - Editing a stash message keeps it in its original position in repositories with file-backed refs. ([#162](https://github.com/ThyMystifiedSky/GitCraft/pull/162))
