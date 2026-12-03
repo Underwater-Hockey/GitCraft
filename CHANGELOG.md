@@ -87,6 +87,7 @@ This file records notable changes to GitCraft. It follows [Keep a Changelog](htt
 
 ### Fixed
 
+- Unstaged file diffs no longer stay on "Loading…". Reading an unstaged diff could refresh the Git index, which woke the file watcher and restarted the read, over and over on some Windows setups. ([#1](https://github.com/Underwater-Hockey/GitCraft/pull/1))
 - Generate an overall commit message for large change sets using a file summary and selected excerpts.
 - Keep AI commit-message errors visible beside the commit draft, and report an empty AI answer without replacing the draft.
 - Refresh remote branches in the graph when repositories open and on their own fetch schedules, even when another branch is checked out.
