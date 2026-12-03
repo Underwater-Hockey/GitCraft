@@ -130,3 +130,9 @@ Use a disposable repository with a local bare remote. Record the app version, OS
 - Install a previous published version, check for updates, restart into the new version, and verify the displayed version. On Windows x64 do this with the NSIS installer and with the MSI: each must update in place (one entry in Installed apps) and reopen with the earlier window size and position. Repeat from a build with the new updater while another GitCraft window is open. Verify the update waits, lets you save and close the other window, and continues when you choose Retry. Test Linux package upgrades separately from AppImage updates.
 
 Report failures with reproduction steps and sanitized logs. Keep platform validation marked as in progress until the packaged desktop flows have been exercised.
+
+### Mixed-DPI commit graph
+
+1. Open a repository with history on a desktop with two displays set to different scaling values. Note both scaling values and the GitCraft and OS versions.
+2. Move the GitCraft window fully onto each display. Check that text, commit markers and graph lines become sharp on the destination display.
+3. Hover several rows near the top and bottom of the viewport. Check that the highlighted row tracks the pointer, then click a row and verify that Commit Details shows the selected commit. Repeat after moving the window back.
