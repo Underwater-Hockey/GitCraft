@@ -142,20 +142,38 @@ pub fn windows_git_installations() -> Vec<String> {
         ("ProgramFiles(x86)", "Git"),
         ("LOCALAPPDATA", "Programs/Git"),
     ].into_iter().filter_map(|(var, relative)| std::env::var_os(var).map(|root| PathBuf::from(root).join(relative))).collect();
-    git_installations(path_dirs, install_dirs, "git.exe")
+    git_installations(path_dirs, install_dirs, "git.exe", windows_network_path)
+}
+
+/// UNC paths and folders on mapped network drives, which detection must not touch.
+#[cfg(windows)]
+fn windows_network_path(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    const DRIVE_REMOTE: u32 = 4;
+    let Some(std::path::Component::Prefix(prefix)) = path.components().next() else { return false };
+    match prefix.kind() {
+        std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_) => {
+            let letter = prefix.as_os_str().to_string_lossy().trim_start_matches(r"\\?\").to_owned();
+            let root: Vec<u16> = std::ffi::OsStr::new(&format!("{letter}\\")).encode_wide().chain(std::iter::once(0)).collect();
+            // SAFETY: root is a NUL-terminated wide string that outlives the call.
+            unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
+        }
+        _ => true,
+    }
 }
 
 /// Existing `exe` files in each PATH folder, then in each installation's `cmd` folder.
 /// Relative and network PATH entries are skipped, and each executable is listed once.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn git_installations(path_dirs: Vec<PathBuf>, install_dirs: Vec<PathBuf>, exe: &str) -> Vec<String> {
+fn git_installations(path_dirs: Vec<PathBuf>, install_dirs: Vec<PathBuf>, exe: &str, is_network: impl Fn(&Path) -> bool) -> Vec<String> {
     let on_path = path_dirs.into_iter().map(|dir| dir.join(exe));
     let installed = install_dirs.into_iter().map(|dir| dir.join("cmd").join(exe));
     let mut choices: Vec<String> = Vec::new();
     for path in on_path.chain(installed).filter(|path| path.is_absolute()) {
         let Some(path_string) = path.to_str() else { continue };
         // Probing a network share could reach a remote host and prompt for sign-in.
-        if path_string.starts_with("\\\\") || path_string.starts_with("//") || !path.is_file() { continue; }
+        if path_string.starts_with("\\\\") || path_string.starts_with("//") || is_network(&path) || !path.is_file() { continue; }
         if !choices.iter().any(|choice| same_path(&path, choice)) {
             choices.push(path_string.to_owned());
         }
@@ -343,11 +361,14 @@ mod tests {
             vec![dir("mingit/cmd"), PathBuf::from("relative/cmd"), dir("empty/cmd"), dir("Git/cmd"), dir("mingit/cmd")],
             vec![dir("Missing"), dir("Git"), dir("LocalGit")],
             "git.exe",
+            |_| false,
         );
         assert_eq!(found, vec![shown("mingit/cmd"), shown("Git/cmd"), shown("LocalGit/cmd")],
             "PATH entries come first, installer folders follow, and repeats, relative entries and folders without git.exe are left out");
-        assert!(git_installations(vec![], vec![dir("Missing")], "git.exe").is_empty());
-        assert!(git_installations(vec![PathBuf::from("//server/share/Git/cmd")], vec![], "git.exe").is_empty(), "network paths are not probed");
+        assert!(git_installations(vec![], vec![dir("Missing")], "git.exe", |_| false).is_empty());
+        assert!(git_installations(vec![PathBuf::from("//server/share/Git/cmd")], vec![], "git.exe", |_| false).is_empty(), "network paths are not probed");
+        assert!(git_installations(vec![dir("mingit/cmd")], vec![], "git.exe", |p| p.starts_with(root.path())).is_empty(),
+            "folders on a network drive are not probed");
     }
 
     #[test]
