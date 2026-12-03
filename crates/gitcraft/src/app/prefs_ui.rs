@@ -340,11 +340,15 @@ impl App {
     fn want_config(&mut self, scope: &str, path: Option<String>, keys: &[&str]) {
         let key = format!("{scope}|{}", path.clone().unwrap_or_default());
         let p = &mut self.prefs_data;
-        if p.config.contains_key(&key) {
-            return;
+        // Another page may have loaded this scope with other keys; read it again with both sets.
+        let mut keys: Vec<String> = keys.iter().map(|s| s.to_string()).collect();
+        match p.config.get(&key) {
+            Some(Loaded::Ready(m)) if keys.iter().all(|k| m.contains_key(k)) => return,
+            Some(Loaded::Ready(m)) => keys.extend(m.keys().filter(|k| !keys.contains(k)).cloned().collect::<Vec<_>>()),
+            Some(_) => return,
+            None => {}
         }
         p.config.insert(key.clone(), Loaded::Loading);
-        let keys: Vec<String> = keys.iter().map(|s| s.to_string()).collect();
         let scope = scope.to_owned();
         self.spawn(move || {
             let m = gitcraft_core::prefs::config_get(path.as_deref().map(Path::new), &scope, &keys);
@@ -570,6 +574,16 @@ fn controls_indent(w: f32) -> f32 {
     if w < STACK_BELOW { 0.0 } else { label_width(w) + 16.0 }
 }
 
+/// Help for a row that sets a global Git default. Git for Windows sets some of these in its system config,
+/// so while the global value is unset the row names the value Git uses instead (#68).
+fn global_default_help(key: &str, global: &Value, system: &Value) -> String {
+    let set = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+    match (set(global), set(system)) {
+        (None, Some(value)) => format!("Sets {key} in your global Git Config. It isn't set there, so Git uses \"{value}\" from your system Git Config."),
+        _ => format!("Sets {key} in your global Git Config."),
+    }
+}
+
 fn row(ui: &mut Ui, label: &str, help: &str, warning: Option<&str>, error: Option<&str>, wide: bool, add: impl FnOnce(&mut Ui)) {
     let c = p();
     let w = ui.available_width();
@@ -780,6 +794,7 @@ impl App {
             "general" => {
                 h(ui, "General");
                 self.want_config("global", None, &["core.autocrlf", "core.longpaths"]);
+                self.want_config("system", None, &["core.autocrlf"]);
                 let fetch = self.settings.num("autoFetchMin", super::DEFAULT_AUTO_FETCH_MINUTES);
                 let w = (fetch > 0.0 && fetch < 2.0).then_some("If you have many visible remotes, this may impact performance.");
                 row(ui, "Auto-Fetch Interval", "Fetches when a repository opens, then at this interval in minutes. Set to 0 to disable auto-fetch.", w, None, false, |ui| self.num(ui, pui, s("autoFetchMin"), 0.0, 60.0, 90.0));
@@ -789,7 +804,12 @@ impl App {
                 let bad = b.chars().any(|ch| ch.is_whitespace() || "~^:?*[\\".contains(ch)).then_some("That isn't a valid branch name.");
                 row(ui, "Default Branch Name", "Sets the default branch name when initializing new repositories.", None, bad, false, |ui| self.text(ui, pui, s("defaultBranch"), "main", false));
                 row(ui, "Delete \".orig\" files after merging", "", None, None, false, |ui| self.toggle(ui, s("deleteOrigAfterMerge"), true));
-                row(ui, "Git Config Default: core.autocrlf", "Sets core.autocrlf in your global Git Config.", None, None, false, |ui| self.select(ui, Target::Config("global".into(), None, "core.autocrlf".into()), &[("", "(not set)"), ("true", "true"), ("input", "input"), ("false", "false")]));
+                let autocrlf = |scope: &str| Target::Config(scope.into(), None, "core.autocrlf".into());
+                // Name the system value only once the global value is known to be unset.
+                let global_read = matches!(self.prefs_data.config.get("global|"), Some(Loaded::Ready(m)) if m.contains_key("core.autocrlf"));
+                let system = if global_read { self.pref(&autocrlf("system")) } else { Value::Null };
+                let autocrlf_help = global_default_help("core.autocrlf", &self.pref(&autocrlf("global")), &system);
+                row(ui, "Git Config Default: core.autocrlf", &autocrlf_help, None, None, false, |ui| self.select(ui, autocrlf("global"), &[("", "(not set)"), ("true", "true"), ("input", "input"), ("false", "false")]));
                 if cfg!(windows) {
                     row(ui, "Longpaths", "Sets core.longpaths in your global Git Config. By default, Windows only supports file paths less than 260 characters. Enable support for longer file paths.", None, None, false, |ui| self.toggle(ui, Target::Config("global".into(), None, "core.longpaths".into()), true));
                 }
@@ -1997,6 +2017,42 @@ use chrono::TimeZone;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn headless_autocrlf_names_the_system_value_while_the_global_one_is_unset() {
+        // Git for Windows sets core.autocrlf=true in its system config, so "(not set)" alone read as off (#68).
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&cc, super::super::StartOptions::default(), crate::settings::Store::in_memory());
+        app.open_prefs(Some("general"));
+        let config = |pairs: &[(&str, &str)]| {
+            Loaded::Ready(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<String, String>>())
+        };
+        let texts = |app: &mut App| {
+            let mut output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0, 4000.0))),
+                ..Default::default()
+            }, |_| app.draw_prefs(&ctx));
+            output.textures_delta.clear();
+            output.shapes.iter().filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            }).collect::<Vec<_>>()
+        };
+        let note = "so Git uses \"true\" from your system Git Config";
+        app.prefs_data.config.insert("system|".into(), config(&[("core.autocrlf", "true")]));
+        app.prefs_data.config.insert("global|".into(), config(&[("core.autocrlf", ""), ("core.longpaths", "")]));
+        texts(&mut app);
+        assert!(texts(&mut app).iter().any(|t| t.contains(note)), "with no global value, the row names the system value Git uses");
+        app.prefs_data.config.insert("global|".into(), config(&[("core.autocrlf", "input"), ("core.longpaths", "")]));
+        assert!(!texts(&mut app).iter().any(|t| t.contains("system Git Config")), "a global value overrides the system one");
+        app.prefs_data.config.insert("global|".into(), Loaded::Loading);
+        assert!(!texts(&mut app).iter().any(|t| t.contains("system Git Config")), "no claim while the global value is still loading");
+        // Profiles loads the global scope with only its own keys; General must read core.autocrlf again.
+        app.prefs_data.config.insert("global|".into(), config(&[("user.name", "Ada"), ("user.email", "ada@example.com")]));
+        assert!(!texts(&mut app).iter().any(|t| t.contains("system Git Config")), "no claim before core.autocrlf is read");
+        assert!(matches!(app.prefs_data.config.get("global|"), Some(Loaded::Loading)), "General reloads the global scope");
+    }
 
     #[test]
     fn headless_copilot_preferences_show_sign_in_and_models() {

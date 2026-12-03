@@ -87,6 +87,7 @@ This file records notable changes to GitCraft. It follows [Keep a Changelog](htt
 
 ### Fixed
 
+- When core.autocrlf isn't set in your global Git config, Preferences > General names the value Git uses from the system config instead of showing only “(not set)”. Git for Windows turns it on there. ([#2](https://github.com/Underwater-Hockey/GitCraft/pull/2))
 - Generate an overall commit message for large change sets using a file summary and selected excerpts.
 - Keep AI commit-message errors visible beside the commit draft, and report an empty AI answer without replacing the draft.
 - Refresh remote branches in the graph when repositories open and on their own fetch schedules, even when another branch is checked out.
