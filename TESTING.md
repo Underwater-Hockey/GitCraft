@@ -130,3 +130,16 @@ Use a disposable repository with a local bare remote. Record the app version, OS
 - Install a previous published version, check for updates, restart into the new version, and verify the displayed version. On Windows x64 do this with the NSIS installer and with the MSI: each must update in place (one entry in Installed apps) and reopen with the earlier window size and position. Repeat from a build with the new updater while another GitCraft window is open. Verify the update waits, lets you save and close the other window, and continues when you choose Retry. Test Linux package upgrades separately from AppImage updates.
 
 Report failures with reproduction steps and sanitized logs. Keep platform validation marked as in progress until the packaged desktop flows have been exercised.
+
+### Linux file reveal
+
+1. In a disposable repository, change a tracked file inside a subfolder. Right-click it under **Unstaged Files** and choose **Open in File Manager**. On a desktop with an `org.freedesktop.FileManager1` handler, check that the file manager reveals and selects the file.
+2. Repeat on a disposable desktop environment with no FileManager1 handler and a working default directory opener. Check that GitCraft opens the file’s containing folder.
+3. Record the distribution, desktop environment, file manager, whether FileManager1 was available, and what appeared in each case.
+
+Recorded results:
+
+| Date | GitCraft | Distribution and desktop | File manager | FileManager1 | Result |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-03 | 0.1.0 debug build | Ubuntu 24.04.5 LTS, Xvfb with Xfwm4 | Thunar 4.18.8 | Yes (D-Bus activated) | Thunar opened `docs/guide/` with `notes.txt` selected. |
+| 2026-12-03 | 0.1.0 debug build | Ubuntu 24.04.5 LTS, Xvfb with Xfwm4 | Thunar 4.18.8 through `xdg-open` | No (session bus without the service) | Thunar opened `docs/guide/` with nothing selected. |
